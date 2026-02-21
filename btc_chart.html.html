@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>BTC Market Model – Hybrid Wyckoff + ICT</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #050608;
+      color: #f5f5f5;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    #chart {
+      width: 100%;
+      height: 100vh;
+    }
+
+    .dashboard {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      background: rgba(5, 8, 12, 0.92);
+      border-radius: 10px;
+      border: 1px solid rgba(0, 255, 180, 0.4);
+      box-shadow: 0 0 18px rgba(0, 0, 0, 0.8);
+      padding: 12px 14px;
+      min-width: 260px;
+      max-width: 320px;
+      color: #e8f5ff;
+      backdrop-filter: blur(10px);
+      z-index: 9999;
+    }
+
+    .dashboard-title {
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #7ee7ff;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .dashboard-title span {
+      font-weight: 600;
+    }
+
+    .dashboard-phase {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .phase-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .phase-accumulation {
+      background: rgba(0, 180, 255, 0.18);
+      border: 1px solid rgba(0, 180, 255, 0.6);
+      color: #9be3ff;
+    }
+
+    .phase-markup {
+      background: rgba(0, 255, 140, 0.18);
+      border: 1px solid rgba(0, 255, 140, 0.7);
+      color: #9bffc9;
+    }
+
+    .phase-distribution {
+      background: rgba(255, 210, 0, 0.18);
+      border: 1px solid rgba(255, 210, 0, 0.7);
+      color: #ffe89b;
+    }
+
+    .phase-markdown {
+      background: rgba(255, 80, 80, 0.18);
+      border: 1px solid rgba(255, 80, 80, 0.7);
+      color: #ffb3b3;
+    }
+
+    .dashboard-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      margin: 3px 0;
+    }
+
+    .dashboard-label {
+      color: #9aa7b8;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-size: 10px;
+    }
+
+    .dashboard-value {
+      font-weight: 600;
+    }
+
+    .val-bull {
+      color: #4dffb5;
+    }
+
+    .val-bear {
+      color: #ff6b7a;
+    }
+
+    .val-neutral {
+      color: #c3ccd8;
+    }
+
+    .val-liq {
+      color: #ffd86b;
+    }
+
+    .val-kz {
+      color: #6bbdff;
+    }
+
+    .signal-badge {
+      margin-top: 6px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: radial-gradient(circle at top left, rgba(0, 255, 180, 0.18), rgba(5, 8, 12, 0.95));
+    }
+
+    .signal-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #4dffb5;
+      box-shadow: 0 0 8px rgba(77, 255, 181, 0.8);
+    }
+
+    .signal-dot-bear {
+      background: #ff6b7a;
+      box-shadow: 0 0 8px rgba(255, 107, 122, 0.8);
+    }
+
+    .signal-dot-neutral {
+      background: #c3ccd8;
+      box-shadow: 0 0 4px rgba(195, 204, 216, 0.6);
+    }
+
+    .signal-text {
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    .signal-sub {
+      font-size: 10px;
+      color: #9aa7b8;
+    }
+  </style>
+</head>
+
+<body>
+<div id="chart"></div>
+<div id="dashboard" class="dashboard"></div>
+
+<script>
+// =====================================================
+// DATA SECTION – YOUR OHLCV DATA
+// =====================================================
+
+// OPEN
+const open = [
+  39982.9,40243.23,40580.95,41789.62,41864.74,
+  41284.26,41876.2,41193.09,41404.53,40270.25,
+  39548.5,39744.38,40264.11,40448.14,40458.87,
+  40357.06,39542.74,39194.85,39002.42,39698.88
+];
+
+// HIGH
+const high = [
+  40432.45,40868.08,40741.22,42122.52,42028.24,
+  41490.06,42650.94,41469.6,41435.39,40316.75,
+  39650.66,40255.76,40399.86,40504.94,41452.26,
+  40426.2,39647.08,39378.22,39144.45,39941.47
+];
+
+// LOW
+const low = [
+  39935.99,40905.78,40530.18,41302.74,41303.5,
+  41196.14,41828.07,40849.33,41030.39,39706.57,
+  39069.94,39680.31,39989.07,40338.24,40038.43,
+  39882.3,39330.78,38532.36,38763.47,39516.11
+];
+
+// CLOSE (corrected)
+const close = [
+  40243.23,40883.42,40651.36,41408.58,41834.52,
+  41457.31,42161.71,41400.09,41031.75,39845.27,
+  39226.67,39692.06,40012.05,40498.31,40908.32,
+  39956.51,39495.33,38778.91,38782.62,39657.49
+];
+
+// VOLUME
+const volume = [
+  2046,3513,3072,4678,2055,
+  4033,1800,1200,2152,2944,
+  4984,428,1034,2867,2842,
+  4322,2102,232,974,587
+];
+
+// Generate synthetic timestamps (1h spacing, ending "now")
+const time = open.map((_, i) => Date.now() - (open.length - 1 - i) * 3600000);
+
+// Pack into a single data object
+const data = { time, open, high, low, close, volume };
+
+// =====================================================
+// BASIC HELPERS
+// =====================================================
+
+function ema(values, period) {
+  const k = 2 / (period + 1);
+  const emaArr = [];
+  let prev = values[0];
+  emaArr.push(prev);
+  for (let i = 1; i < values.length; i++) {
+    const v = values[i] * k + prev * (1 - k);
+    emaArr.push(v);
+    prev = v;
+  }
+  return emaArr;
+}
+
+function rsi(values, length) {
+  const rsis = new Array(values.length).fill(null);
+  if (values.length <= length) return rsis;
+
+  let gains = 0;
+  let losses = 0;
+  for (let i = 1; i <= length; i++) {
+    const diff = values[i] - values[i - 1];
+    if (diff >= 0) gains += diff;
+    else losses -= diff;
+  }
+
+  let avgGain = gains / length;
+  let avgLoss = losses / length;
+  rsis[length] = avgLoss === 0 ? 100 : 100 - (100 / (1 + avgGain / avgLoss));
+
+  for (let i = length + 1; i < values.length; i++) {
+    const diff = values[i] - values[i - 1];
+    let gain = diff > 0 ? diff : 0;
+    let loss = diff < 0 ? -diff : 0;
+
+    avgGain = (avgGain * (length - 1) + gain) / length;
+    avgLoss = (avgLoss * (length - 1) + loss) / length;
+
+    if (avgLoss === 0) rsis[i] = 100;
+    else {
+      const rs = avgGain / avgLoss;
+      rsis[i] = 100 - 100 / (1 + rs);
+    }
+  }
+  return rsis;
+}
+
+function macd(values, fastLen = 12, slowLen = 26, signalLen = 9) {
+  const fast = ema(values, fastLen);
+  const slow = ema(values, slowLen);
+  const macdLine = fast.map((v, i) => v - slow[i]);
+  const signalLine = ema(macdLine, signalLen);
+  const hist = macdLine.map((v, i) => v - signalLine[i]);
+  return { macdLine, signalLine, hist };
+}
+
+// Simple utility: get last defined value
+function lastDefined(arr) {
+  for (let i = arr.length - 1; i >= 0; i--) {
+    if (arr[i] != null && !Number.isNaN(arr[i])) return arr[i];
+  }
+  return null;
+}
+
+// Swing detection helper
+function isSwingHigh(idx, highs, left = 2, right = 2) {
+  if (idx < left || idx > highs.length - 1 - right) return false;
+  const v = highs[idx];
+  for (let i = idx - left; i <= idx + right; i++) {
+    if (i === idx) continue;
+    if (highs[i] >= v) return false;
+  }
+  return true;
+}
+
+function isSwingLow(idx, lows, left = 2, right = 2) {
+  if (idx < left || idx > lows.length - 1 - right) return false;
+  const v = lows[idx];
+  for (let i = idx - left; i <= idx + right; i++) {
+    if (i === idx) continue;
+    if (lows[i] <= v) return false;
+  }
+  return true;
+}<!-- =====================================================
+     PART 2 — STRUCTURE ENGINE, LIQUIDITY ENGINE, FVG ENGINE
+     ===================================================== -->
+
+<script>
+// =====================================================
+// STRUCTURE ENGINE — Swing Points, BOS, CHoCH, Trend
+// =====================================================
+
+const structure = {
+  swingHighs: [],
+  swingLows: [],
+  bos: [],       // Break of Structure
+  choch: [],     // Change of Character
+  trend: "neutral"
+};
+
+// Detect swing highs/lows
+for (let i = 0; i < data.close.length; i++) {
+  if (isSwingHigh(i, data.high)) {
+    structure.swingHighs.push({ index: i, price: data.high[i], time: data.time[i] });
+  }
+  if (isSwingLow(i, data.low)) {
+    structure.swingLows.push({ index: i, price: data.low[i], time: data.time[i] });
+  }
+}
+
+// Detect BOS + CHoCH
+for (let i = 1; i < data.close.length; i++) {
+  const prev = data.close[i - 1];
+  const curr = data.close[i];
+
+  // Bullish BOS: break above previous swing high
+  const lastSwingHigh = structure.swingHighs.find(sh => sh.index < i);
+  if (lastSwingHigh && curr > lastSwingHigh.price && prev <= lastSwingHigh.price) {
+    structure.bos.push({
+      index: i,
+      type: "bullish",
+      price: lastSwingHigh.price,
+      time: data.time[i]
+    });
+    structure.trend = "bullish";
+  }
+
+  // Bearish BOS: break below previous swing low
+  const lastSwingLow = structure.swingLows.find(sl => sl.index < i);
+  if (lastSwingLow && curr < lastSwingLow.price && prev >= lastSwingLow.price) {
+    structure.bos.push({
+      index: i,
+      type: "bearish",
+      price: lastSwingLow.price,
+      time: data.time[i]
+    });
+    structure.trend = "bearish";
+  }
+
+  // CHoCH detection
+  if (structure.bos.length >= 2) {
+    const last = structure.bos[structure.bos.length - 1];
+    const prevBos = structure.bos[structure.bos.length - 2];
+
+    if (last.type !== prevBos.type) {
+      structure.choch.push({
+        index: last.index,
+        type: last.type === "bullish" ? "bullish" : "bearish",
+        time: last.time
+      });
+    }
+  }
+}
+
+// =====================================================
+// LIQUIDITY ENGINE — Equal Highs/Lows, Sweeps
+// =====================================================
+
+const liquidity = {
+  equalHighs: [],
+  equalLows: [],
+  sweeps: []
+};
+
+// Equal highs/lows (within tolerance)
+const tolerance = 0.0008; // 0.08%
+
+for (let i = 1; i < data.high.length; i++) {
+  // Equal highs
+  if (Math.abs(data.high[i] - data.high[i - 1]) / data.high[i] < tolerance) {
+    liquidity.equalHighs.push({
+      index: i,
+      price: data.high[i],
+      time: data.time[i]
+    });
+  }
+
+  // Equal lows
+  if (Math.abs(data.low[i] - data.low[i - 1]) / data.low[i] < tolerance) {
+    liquidity.equalLows.push({
+      index: i,
+      price: data.low[i],
+      time: data.time[i]
+    });
+  }
+}
+
+// Liquidity sweeps
+for (let i = 1; i < data.high.length; i++) {
+  // Sweep of equal highs
+  const eqHigh = liquidity.equalHighs.find(e => e.index === i - 1);
+  if (eqHigh && data.high[i] > eqHigh.price) {
+    liquidity.sweeps.push({
+      index: i,
+      type: "buy-side",
+      price: data.high[i],
+      time: data.time[i]
+    });
+  }
+
+  // Sweep of equal lows
+  const eqLow = liquidity.equalLows.find(e => e.index === i - 1);
+  if (eqLow && data.low[i] < eqLow.price) {
+    liquidity.sweeps.push({
+      index: i,
+      type: "sell-side",
+      price: data.low[i],
+      time: data.time[i]
+    });
+  }
+}
+
+// =====================================================
+// FVG ENGINE — Bullish & Bearish Fair Value Gaps
+// =====================================================
+
+const fvg = {
+  bullish: [],
+  bearish: []
+};
+
+for (let i = 2; i < data.close.length; i++) {
+  const h2 = data.high[i - 2];
+  const l1 = data.low[i - 1];
+  const h1 = data.high[i - 1];
+  const l2 = data.low[i - 2];
+
+  // Bullish FVG: low[i-1] > high[i-2]
+  if (l1 > h2) {
+    fvg.bullish.push({
+      start: data.time[i - 2],
+      end: data.time[i],
+      top: l1,
+      bottom: h2,
+      index: i
+    });
+  }
+
+  // Bearish FVG: high[i-1] < low[i-2]
+  if (h1 < l2) {
+    fvg.bearish.push({
+      start: data.time[i - 2],
+      end: data.time[i],
+      top: h2,
+      bottom: l1,
+      index: i
+    });
+  }
+}
+</script>
+<!-- =====================================================
+     PART 3 — MOMENTUM ENGINE, MARKET PHASE ENGINE, SIGNAL ENGINE
+     ===================================================== -->
+
+<script>
+// =====================================================
+// MOMENTUM ENGINE — RSI + MACD
+// =====================================================
+
+const rsiValues = rsi(data.close, 14);
+const { macdLine, signalLine, hist } = macd(data.close);
+
+// Momentum state
+function getMomentumState(i) {
+  const r = rsiValues[i];
+  const m = macdLine[i];
+  const s = signalLine[i];
+
+  let rsiState = "neutral";
+  if (r > 60) rsiState = "bullish";
+  else if (r < 40) rsiState = "bearish";
+
+  let macdState = "neutral";
+  if (m > s) macdState = "bullish";
+  else if (m < s) macdState = "bearish";
+
+  return { rsiState, macdState };
+}
+
+// =====================================================
+// MARKET PHASE ENGINE — Hybrid Wyckoff + ICT (Balanced Mode)
+// =====================================================
+
+const phases = [];
+let currentPhase = "accumulation";
+
+function detectPhase(i) {
+  const mom = getMomentumState(i);
+  const trend = structure.trend;
+
+  const recentBullFVG = fvg.bullish.find(f => f.index === i - 1);
+  const recentBearFVG = fvg.bearish.find(f => f.index === i - 1);
+
+  const recentSweep = liquidity.sweeps.find(s => s.index === i - 1);
+
+  // -------------------------
+  // ACCUMULATION
+  // -------------------------
+  if (
+    trend === "neutral" ||
+    (mom.rsiState === "neutral" && mom.macdState === "neutral")
+  ) {
+    currentPhase = "accumulation";
+  }
+
+  // -------------------------
+  // MARKUP
+  // -------------------------
+  if (
+    trend === "bullish" &&
+    mom.rsiState === "bullish" &&
+    mom.macdState === "bullish"
+  ) {
+    currentPhase = "markup";
+  }
+
+  // -------------------------
+  // DISTRIBUTION
+  // -------------------------
+  if (
+    trend === "bullish" &&
+    recentSweep &&
+    recentSweep.type === "buy-side"
+  ) {
+    currentPhase = "distribution";
+  }
+
+  // -------------------------
+  // MARKDOWN
+  // -------------------------
+  if (
+    trend === "bearish" &&
+    mom.rsiState === "bearish" &&
+    mom.macdState === "bearish"
+  ) {
+    currentPhase = "markdown";
+  }
+
+  phases[i] = currentPhase;
+}
+
+for (let i = 0; i < data.close.length; i++) {
+  detectPhase(i);
+}
+
+// =====================================================
+// SIGNAL ENGINE — ALL SIGNAL TYPES ENABLED
+// =====================================================
+
+const signals = [];
+
+function addSignal(i, type, label) {
+  signals.push({
+    index: i,
+    type,
+    label,
+    price: data.close[i],
+    time: data.time[i]
+  });
+}
+
+// Loop through candles and generate signals
+for (let i = 2; i < data.close.length; i++) {
+  const mom = getMomentumState(i);
+  const phase = phases[i];
+
+  const recentBullFVG = fvg.bullish.find(f => f.index === i - 1);
+  const recentBearFVG = fvg.bearish.find(f => f.index === i - 1);
+  const recentSweep = liquidity.sweeps.find(s => s.index === i - 1);
+
+  // -----------------------------------------
+  // TREND SIGNALS
+  // -----------------------------------------
+  if (structure.trend === "bullish") {
+    addSignal(i, "bullish", "Trend Up");
+  }
+  if (structure.trend === "bearish") {
+    addSignal(i, "bearish", "Trend Down");
+  }
+
+  // -----------------------------------------
+  // MOMENTUM SIGNALS
+  // -----------------------------------------
+  if (mom.rsiState === "bullish" && mom.macdState === "bullish") {
+    addSignal(i, "bullish", "Momentum Bullish");
+  }
+  if (mom.rsiState === "bearish" && mom.macdState === "bearish") {
+    addSignal(i, "bearish", "Momentum Bearish");
+  }
+
+  // -----------------------------------------
+  // FVG SIGNALS
+  // -----------------------------------------
+  if (recentBullFVG) {
+    addSignal(i, "bullish", "Bullish FVG");
+  }
+  if (recentBearFVG) {
+    addSignal(i, "bearish", "Bearish FVG");
+  }
+
+  // -----------------------------------------
+  // LIQUIDITY SWEEP SIGNALS
+  // -----------------------------------------
+  if (recentSweep) {
+    if (recentSweep.type === "buy-side") {
+      addSignal(i, "bearish", "Buy-Side Sweep");
+    } else {
+      addSignal(i, "bullish", "Sell-Side Sweep");
+    }
+  }
+
+  // -----------------------------------------
+  // PHASE SIGNALS
+  // -----------------------------------------
+  if (phase === "markup") {
+    addSignal(i, "bullish", "Markup Phase");
+  }
+  if (phase === "markdown") {
+    addSignal(i, "bearish", "Markdown Phase");
+  }
+  if (phase === "accumulation") {
+    addSignal(i, "neutral", "Accumulation");
+  }
+  if (phase === "distribution") {
+    addSignal(i, "neutral", "Distribution");
+  }
+
+  // -----------------------------------------
+  // CHoCH SIGNALS
+  // -----------------------------------------
+  const chochEvent = structure.choch.find(c => c.index === i);
+  if (chochEvent) {
+    addSignal(i, chochEvent.type, "CHoCH");
+  }
+
+  // -----------------------------------------
+  // BOS SIGNALS
+  // -----------------------------------------
+  const bosEvent = structure.bos.find(b => b.index === i);
+  if (bosEvent) {
+    addSignal(i, bosEvent.type, "BOS");
+  }
+}
+</script><!-- =====================================================
+     PART 4 — DASHBOARD UI + PLOTLY RENDERING (FINAL PART)
+     ===================================================== -->
+
+<script>
+// =====================================================
+// DASHBOARD UI — Dark Institutional Floating Panel
+// =====================================================
+
+function renderDashboard(i) {
+  const dash = document.getElementById("dashboard");
+
+  const phase = phases[i] || "accumulation";
+  const trend = structure.trend || "neutral";
+  const mom = getMomentumState(i);
+
+  const recentSweep = liquidity.sweeps.find(s => s.index === i);
+  const recentSignal = signals.find(s => s.index === i);
+
+  const phaseClass =
+    phase === "markup" ? "phase-markup" :
+    phase === "markdown" ? "phase-markdown" :
+    phase === "distribution" ? "phase-distribution" :
+    "phase-accumulation";
+
+  const trendColor =
+    trend === "bullish" ? "val-bull" :
+    trend === "bearish" ? "val-bear" :
+    "val-neutral";
+
+  const rsiColor =
+    mom.rsiState === "bullish" ? "val-bull" :
+    mom.rsiState === "bearish" ? "val-bear" :
+    "val-neutral";
+
+  const macdColor =
+    mom.macdState === "bullish" ? "val-bull" :
+    mom.macdState === "bearish" ? "val-bear" :
+    "val-neutral";
+
+  const liqColor = recentSweep ? "val-liq" : "val-neutral";
+
+  const kz = isKillzone(data.time[i]) ? "Active" : "Inactive";
+  const kzColor = isKillzone(data.time[i]) ? "val-kz" : "val-neutral";
+
+  const signal = recentSignal ? recentSignal.label : "No Signal";
+  const signalType = recentSignal ? recentSignal.type : "neutral";
+
+  const signalDotClass =
+    signalType === "bullish" ? "signal-dot" :
+    signalType === "bearish" ? "signal-dot-bear" :
+    "signal-dot-neutral";
+
+  dash.innerHTML = `
+    <div class="dashboard-title">
+      <span>MARKET MODEL</span>
+      <span>${new Date(data.time[i]).toLocaleTimeString()}</span>
+    </div>
+
+    <div class="dashboard-phase">
+      <div class="phase-pill ${phaseClass}">${phase}</div>
+    </div>
+
+    <div class="dashboard-row">
+      <div class="dashboard-label">Trend</div>
+      <div class="dashboard-value ${trendColor}">${trend}</div>
+    </div>
+
+    <div class="dashboard-row">
+      <div class="dashboard-label">RSI</div>
+      <div class="dashboard-value ${rsiColor}">${mom.rsiState}</div>
+    </div>
+
+    <div class="dashboard-row">
+      <div class="dashboard-label">MACD</div>
+      <div class="dashboard-value ${macdColor}">${mom.macdState}</div>
+    </div>
+
+    <div class="dashboard-row">
+      <div class="dashboard-label">Liquidity</div>
+      <div class="dashboard-value ${liqColor}">
+        ${recentSweep ? recentSweep.type + " sweep" : "normal"}
+      </div>
+    </div>
+
+    <div class="dashboard-row">
+      <div class="dashboard-label">Killzone</div>
+      <div class="dashboard-value ${kzColor}">${kz}</div>
+    </div>
+
+    <div class="signal-badge">
+      <div class="${signalDotClass}"></div>
+      <div>
+        <div class="signal-text">${signal}</div>
+        <div class="signal-sub">Signal Engine</div>
+      </div>
+    </div>
+  `;
+}
+
+// Killzone helper
+function isKillzone(timestamp) {
+  const hour = new Date(timestamp).getUTCHours();
+  return (hour >= 2 && hour < 5) || (hour >= 13 && hour < 16);
+}
+
+// =====================================================
+// PLOTLY RENDERING — Candles, FVGs, Signals, Dashboard Sync
+// =====================================================
+
+function renderChart() {
+  // Candlestick trace
+  const candleTrace = {
+    x: data.time,
+    open: data.open,
+    high: data.high,
+    low: data.low,
+    close: data.close,
+    type: "candlestick",
+    name: "BTC",
+    increasing: { line: { color: "#00ff9d" } },
+    decreasing: { line: { color: "#ff4d6d" } }
+  };
+
+  // MACD trace
+  const macdTrace = {
+    x: data.time,
+    y: macdLine,
+    type: "scatter",
+    mode: "lines",
+    name: "MACD",
+    line: { color: "#00eaff", width: 1 }
+  };
+
+  // Signal line
+  const signalTrace = {
+    x: data.time,
+    y: signalLine,
+    type: "scatter",
+    mode: "lines",
+    name: "Signal",
+    line: { color: "#ffaa00", width: 1 }
+  };
+
+  // FVG shapes
+  const fvgShapes = [
+    ...fvg.bullish.map(f => ({
+      type: "rect",
+      x0: f.start,
+      x1: f.end,
+      y0: f.bottom,
+      y1: f.top,
+      fillcolor: "rgba(0,255,140,0.15)",
+      line: { color: "rgba(0,255,140,0.4)" }
+    })),
+    ...fvg.bearish.map(f => ({
+      type: "rect",
+      x0: f.start,
+      x1: f.end,
+      y0: f.bottom,
+      y1: f.top,
+      fillcolor: "rgba(255,80,80,0.15)",
+      line: { color: "rgba(255,80,80,0.4)" }
+    }))
+  ];
+
+  // Signal markers
+  const signalMarkers = {
+    x: signals.map(s => data.time[s.index]),
+    y: signals.map(s => s.price),
+    mode: "markers",
+    type: "scatter",
+    name: "Signals",
+    marker: {
+      size: 10,
+      color: signals.map(s =>
+        s.type === "bullish" ? "#00ff9d" :
+        s.type === "bearish" ? "#ff4d6d" :
+        "#c3ccd8"
+      ),
+      line: { width: 1, color: "#000" }
+    }
+  };
+
+  const layout = {
+    paper_bgcolor: "#050608",
+    plot_bgcolor: "#050608",
+    font: { color: "#e8f5ff" },
+    xaxis: { rangeslider: { visible: false } },
+    shapes: fvgShapes,
+    margin: { t: 40, b: 40, l: 60, r: 60 }
+  };
+
+  Plotly.newPlot("chart", [candleTrace, signalMarkers, macdTrace, signalTrace], layout);
+
+  // Sync dashboard with last candle
+  renderDashboard(data.close.length - 1);
+}
+
+renderChart();
+</script>
+
+</body>
+</html>
